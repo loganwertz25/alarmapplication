@@ -65,7 +65,8 @@ class Application(tk.CTk):
 
         # self.withdraw()
         self.title("Alarm Application")
-        self.geometry("500x800")
+        self.geometry("720x1280")
+        self.attributes("-fullscreen", True)
         self.configure(fg_color=("#F8FAFC", "#1E293B"))
 
         pygame.mixer.init(frequency=44100, size=-16, channels=2, buffer=512)
@@ -233,24 +234,21 @@ class Application(tk.CTk):
 
         # self.deiconify()
 
-    def handle_sensor_update(self, state, rssi):
+    def handle_sensor_update(self, state, rssi, target):
         # Safely schedules execution back onto the main loop thread to update UI elements
-        self.after(0, lambda: self._ui_safe_update(state, rssi))
+        self.after(0, lambda: self._ui_safe_update(state, rssi, target))
 
-    def _ui_safe_update(self, state, rssi):
+    def _ui_safe_update(self, state, rssi, target):
         print(f"UI Thread safe render: {state} ({rssi} dBm)")
-        if state == "OPENED":
+        print(target)
+        if state == "OPENED" and self.is_armed == True:
             self.status_label.configure(
-                text="⚠️ ZONE BREACHED", text_color=("#EF4444", "#F87171")
+                text=f"⚠️ ZONE BREACHED, {"Front Door" if target.lower() == "c0:2c:ed:49:01:4b" else "Backdoor"}",
+                text_color=("#EF4444", "#F87171"),
             )
             self.details_label.configure(
                 text=f"Shelly contact break tracked ({rssi} dBm)"
             )
-        else:
-            self.status_label.configure(
-                text="SYSTEM READY", text_color=("#22C55E", "#4ADE80")
-            )
-            self.details_label.configure(text=f"All entry zones secured ({rssi} dBm)")
 
     def toggle_stay_away(self):
         pass
@@ -321,7 +319,7 @@ class Application(tk.CTk):
             exit_btn = tk.CTkButton(
                 toplevel,
                 text="Exit Application",
-                command=sys.exit,
+                command=lambda: os._exit(0),
                 fg_color="#991B1B",
                 hover=False,
             )
@@ -380,6 +378,8 @@ class Application(tk.CTk):
             self.is_playing = False
             self.settings["sound_active"] = False
 
+    # When Arm System Away is activated, this starts the countdown
+
     def toggle_alarm_counting(self, seconds):
 
         if seconds > 0 and self.count_down is True:
@@ -401,8 +401,6 @@ class Application(tk.CTk):
                 text="SYSTEM READY", text_color=("#DCFCE7", "#22C55E")
             )
             self.details_label.configure(text="All entry zones closed")
-            self.arm_btn.configure(text="ARM SYSTEM (AWAY)", state="normal")
-            self.stay_btn.configure(state="normal")
             self.reset_btn.configure(state="normal")
             self.panic_btn.configure(state="normal")
         else:
@@ -414,7 +412,7 @@ class Application(tk.CTk):
                 text="SYSTEM ARMED", text_color=("#FFE4E6", "#EF4444")
             )
             self.arm_btn.configure(state="disabled")
-            self.stay_btn.configure(state="distabled")
+            self.stay_btn.configure(state="disabled")
             self.reset_btn.configure(state="normal")
             self.panic_btn.configure(state="normal")
 
@@ -427,6 +425,7 @@ class Application(tk.CTk):
         with open("config.json", "w") as file:
             json.dump(data, file, indent=4)
 
+    # Arm system button and gives a 30 second timer to leave
     def toggle_stay_away(self):
         get_code = self.code.get()
 
@@ -435,24 +434,20 @@ class Application(tk.CTk):
                 self.code.delete(0, tk.END)
                 self.count_down = True
                 self.toggle_alarm_counting(30)
-            else:
-                self.code.delete(0, tk.END)
-                self.is_armed = False
-                self.status_label.configure(
-                    text="SYSTEM READY", text_color=("#DCFCE7", "#22C55E")
-                )
-                self.details_label.configure(text="All entry zones closed")
-                self.arm_btn.configure(text="ARM SYSTEM (AWAY)")
         else:
             self.status_label.configure(
                 text="WRONG CODE", text_color=("#FFE4E6", "#EF4444")
             )
+
+    # Arm System (Home) button
 
     def toggle_arm_state(self):
         """Simulates turning arm state on or off."""
         get_code = self.code.get()
 
         if get_code == self.CORRECT_PIN:
+
+            # if the alarm is not armed, it will arm it and load selected success audio
             if not self.is_armed:
                 self.code.delete(0, tk.END)
                 path = os.path.join("audio", "success.mp3")
@@ -466,15 +461,7 @@ class Application(tk.CTk):
                 self.arm_btn.configure(state="disabled")
             else:
                 self.code.delete(0, tk.END)
-                self.is_armed = False
-                self.update_arm_status(False)
-                self.status_label.configure(
-                    text="SYSTEM READY", text_color=("#DCFCE7", "#22C55E")
-                )
-                self.details_label.configure(text="All entry zones closed")
                 self.stay_btn.configure(text="ARM SYSTEM (HOME)")
-                self.arm_btn.configure(state="normal")
-                self.siren.stop()
         else:
             self.status_label.configure(
                 text="WRONG CODE", text_color=("#FFE4E6", "#EF4444")
